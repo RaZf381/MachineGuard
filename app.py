@@ -4,7 +4,9 @@ import io
 import json
 import math
 from pathlib import Path
+import sqlite3
 
+import fleet_history
 import joblib
 import numpy as np
 import pandas as pd
@@ -458,6 +460,7 @@ def render_fleet_health():
         "predicted RUL receives higher priority under the configured rules; "
         "this does not prescribe a maintenance action."
     )
+    render_fleet_snapshot_history()
 
     try:
         model, config = load_rul_artifacts()
@@ -734,6 +737,289 @@ def render_fleet_health():
         f"Model: {config['selected_model']}. Estimates are simulations-based "
         "RUL outputs, not guarantees of remaining service life."
     )
+
+    render_fleet_snapshot_save(
+        assessment,
+        config,
+        critical_threshold,
+        high_threshold,
+    )
+
+
+def render_fleet_snapshot_save(assessment, config, critical_threshold, high_threshold):
+    """Save an explicit snapshot of the current fleet assessment."""
+    st.subheader("Save fleet snapshot")
+    st.caption(
+        "Snapshots save fleet-level metrics and per-engine assessment results "
+        "only. Raw telemetry and sensor readings are not stored."
+    )
+
+    priority_counts = (
+        assessment["Maintenance priority"]
+        .value_counts()
+        .reindex(["Critical", "High", "Monitor"], fill_value=0)
+    )
+    rul_values = assessment[
+        "Predicted remaining useful life (cycles)"
+    ].astype(float)
+    summary_metrics = {
+        "engine_count": int(len(assessment)),
+        "critical_count": int(priority_counts["Critical"]),
+        "high_count": int(priority_counts["High"]),
+        "monitor_count": int(priority_counts["Monitor"]),
+        "mean_predicted_rul_cycles": float(rul_values.mean()),
+        "median_predicted_rul_cycles": float(rul_values.median()),
+        "minimum_predicted_rul_cycles": float(rul_values.min()),
+        "maximum_predicted_rul_cycles": float(rul_values.max()),
+        "critical_threshold_cycles": int(critical_threshold),
+        "high_threshold_cycles": int(high_threshold),
+    }
+
+    with st.form("fleet_snapshot_save_form"):
+        fleet_name = st.text_input(
+            "Fleet name or identifier",
+            max_chars=100,
+            placeholder="e.g. North workshop",
+        )
+        save_snapshot = st.form_submit_button("Save current fleet assessment")
+
+    if save_snapshot:
+        engine_records = [
+            {
+                "engine_id": int(row["Engine ID"]),
+                "latest_cycle": int(row["Latest observed cycle"]),
+                "predicted_rul_cycles": float(
+                    row["Predicted remaining useful life (cycles)"]
+                ),
+                "priority": str(row["Maintenance priority"]),
+            }
+            for _, row in assessment.iterrows()
+        ]
+        try:
+            snapshot_id = fleet_history.save_snapshot(
+                fleet_name=fleet_name,
+                engine_records=engine_records,
+                summary_metrics=summary_metrics,
+                model_name=str(config["selected_model"]),
+                model_fingerprint=fleet_history.fingerprint_file(RUL_MODEL_PATH),
+                config_fingerprint=fleet_history.fingerprint_configuration(
+                    RUL_CONFIG_PATH,
+                    {
+                        "critical_priority_threshold_cycles": int(
+                            critical_threshold
+                        ),
+                        "high_priority_threshold_cycles": int(high_threshold),
+                    },
+                ),
+            )
+        except ValueError as error:
+            st.error(str(error))
+        except (OSError, sqlite3.Error):
+            st.error(
+                "Fleet history could not be saved. Check the local database "
+                "configuration and available disk permissions."
+            )
+        else:
+            st.session_state["fleet_history_notice"] = (
+                f"Saved fleet snapshot {snapshot_id}."
+            )
+            st.rerun()
+
+
+def render_fleet_snapshot_history():
+    """Display saved snapshots, per-engine details, deletion, and comparisons."""
+    st.header("Persistent fleet snapshots")
+
+    try:
+        snapshots = fleet_history.list_snapshots()
+    except (OSError, sqlite3.Error, ValueError):
+        st.error(
+            "Fleet history could not be read. The local database may be "
+            "unavailable or corrupted; current fleet assessment is unaffected."
+        )
+        return
+
+    history_notice = st.session_state.pop("fleet_history_notice", None)
+    if history_notice:
+        st.success(history_notice)
+
+    if not snapshots:
+        st.info("No fleet snapshots have been saved yet.")
+        return
+
+    def snapshot_label(snapshot_id):
+        snapshot = next(
+            item for item in snapshots if item["snapshot_id"] == snapshot_id
+        )
+        return (
+            f"{snapshot['created_at']} — {snapshot['fleet_name']} "
+            f"({snapshot['engine_count']} engines, ID {snapshot_id})"
+        )
+
+    history_rows = []
+    for snapshot in snapshots:
+        metrics = snapshot["summary_metrics"]
+        history_rows.append(
+            {
+                "Snapshot ID": snapshot["snapshot_id"],
+                "Saved at (UTC)": snapshot["created_at"],
+                "Fleet name": snapshot["fleet_name"],
+                "Engines": snapshot["engine_count"],
+                "Critical": metrics.get("critical_count"),
+                "High": metrics.get("high_count"),
+                "Monitor": metrics.get("monitor_count"),
+                "Mean predicted RUL (cycles)": metrics.get(
+                    "mean_predicted_rul_cycles"
+                ),
+            }
+        )
+    st.subheader("Snapshot history")
+    st.dataframe(
+        pd.DataFrame(history_rows),
+        width="stretch",
+        hide_index=True,
+    )
+
+    snapshot_ids = [item["snapshot_id"] for item in snapshots]
+    selected_snapshot_id = st.selectbox(
+        "Inspect saved snapshot",
+        snapshot_ids,
+        format_func=snapshot_label,
+        key="fleet_snapshot_inspect",
+    )
+    try:
+        selected_snapshot = fleet_history.get_snapshot(selected_snapshot_id)
+    except (OSError, sqlite3.Error, ValueError):
+        st.error("The selected snapshot could not be read from fleet history.")
+        selected_snapshot = None
+
+    if selected_snapshot is not None:
+        st.subheader(f"Engine records: {selected_snapshot['fleet_name']}")
+        st.dataframe(
+            pd.DataFrame(selected_snapshot["engines"]),
+            width="stretch",
+            hide_index=True,
+        )
+        st.caption(
+            f"Model: {selected_snapshot['model_name']}; "
+            f"snapshot ID: {selected_snapshot['snapshot_id']}."
+        )
+
+        confirm_delete = st.checkbox(
+            f"Confirm permanent deletion of snapshot {selected_snapshot_id}",
+            key=f"fleet_snapshot_confirm_delete_{selected_snapshot_id}",
+        )
+        if st.button(
+            "Delete selected snapshot",
+            key="fleet_snapshot_delete_button",
+        ):
+            if not confirm_delete:
+                st.warning("Confirm deletion before removing this snapshot.")
+            else:
+                try:
+                    deleted = fleet_history.delete_snapshot(selected_snapshot_id)
+                except (OSError, sqlite3.Error, ValueError):
+                    st.error("The selected fleet snapshot could not be deleted.")
+                else:
+                    if deleted:
+                        st.session_state["fleet_history_notice"] = (
+                            f"Deleted fleet snapshot {selected_snapshot_id}."
+                        )
+                        st.rerun()
+
+    if len(snapshots) < 2:
+        st.info("Save at least two snapshots to compare fleet health over time.")
+        return
+
+    st.subheader("Compare snapshots")
+    older_default_index = 1
+    older_snapshot_id = st.selectbox(
+        "Older snapshot",
+        snapshot_ids,
+        index=older_default_index,
+        format_func=snapshot_label,
+        key="fleet_snapshot_older",
+    )
+    newer_snapshot_id = st.selectbox(
+        "Newer snapshot",
+        snapshot_ids,
+        index=0,
+        format_func=snapshot_label,
+        key="fleet_snapshot_newer",
+    )
+    if older_snapshot_id == newer_snapshot_id:
+        st.warning("Choose two different snapshots to compare.")
+        return
+
+    try:
+        comparison = fleet_history.compare_snapshots(
+            older_snapshot_id,
+            newer_snapshot_id,
+        )
+    except (LookupError, OSError, sqlite3.Error, ValueError):
+        st.error("The selected snapshots could not be compared.")
+        return
+
+    if not comparison["model_comparable"]:
+        st.warning(
+            "These snapshots use different model or configuration fingerprints. "
+            "The values are shown for reference, but this is not a direct "
+            "like-for-like model comparison."
+        )
+    st.caption(
+        "A predicted-RUL change is a change in model output, not proof of "
+        "mechanical degradation or improvement."
+    )
+    older = comparison["older_snapshot"]
+    newer = comparison["newer_snapshot"]
+    count_columns = st.columns(2)
+    count_columns[0].metric(
+        "Older snapshot engines",
+        older["engine_count"],
+    )
+    count_columns[1].metric(
+        "Newer snapshot engines",
+        newer["engine_count"],
+        delta=newer["engine_count"] - older["engine_count"],
+    )
+
+    metric_labels = {
+        "critical_count": "Critical engines",
+        "high_count": "High engines",
+        "monitor_count": "Monitor engines",
+        "mean_predicted_rul_cycles": "Mean predicted RUL (cycles)",
+        "median_predicted_rul_cycles": "Median predicted RUL (cycles)",
+    }
+    summary_comparison = []
+    for key, label in metric_labels.items():
+        old_value = older["summary_metrics"].get(key)
+        new_value = newer["summary_metrics"].get(key)
+        summary_comparison.append(
+            {
+                "Fleet metric": label,
+                "Older snapshot": old_value,
+                "Newer snapshot": new_value,
+            }
+        )
+    st.dataframe(
+        pd.DataFrame(summary_comparison),
+        width="stretch",
+        hide_index=True,
+    )
+
+    engine_comparison = pd.DataFrame(comparison["engine_comparisons"]).rename(
+        columns={
+            "engine_id": "Engine ID",
+            "status": "Change classification",
+            "older_predicted_rul_cycles": "Older predicted RUL (cycles)",
+            "newer_predicted_rul_cycles": "Newer predicted RUL (cycles)",
+            "predicted_rul_change_cycles": "Predicted RUL change (cycles)",
+            "older_priority": "Older priority",
+            "newer_priority": "Newer priority",
+            "priority_changed": "Priority changed",
+        }
+    )
+    st.dataframe(engine_comparison, width="stretch", hide_index=True)
 
 
 st.set_page_config(page_title="MachineGuard", page_icon="⚙️", layout="wide")

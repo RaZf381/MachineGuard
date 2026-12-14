@@ -1,0 +1,18 @@
+# Python environments and bytecode
+.venv/
+**/__pycache__/
+*.py[cod]
+
+# Streamlit local cache and secrets
+.streamlit/cache/
+.streamlit/secrets.toml
+
+# Temporary and local execution files
+*.tmp
+*.temp
+*.log
+~$*
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+*.sqlite3-journal

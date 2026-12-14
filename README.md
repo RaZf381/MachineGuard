@@ -101,7 +101,20 @@ Fleet and individual engine estimates use the latest *available* observation in 
 
 The historical predicted-RUL trace passes each available row through the saved pipeline as an independent prediction; the estimator is not a temporal sequence model. Rows are sorted by observed cycle, and only operating-setting/sensor columns are used as model inputs. Missing or invalid cycles and duplicate engine-cycle records are rejected by telemetry validation. The 125-cycle training target cap is shown beside the trace, so it must not be interpreted as unrestricted remaining life. A selected engine without telemetry history is handled without indexing an empty table; in normal operation this state is prevented by selecting engines from validated telemetry.
 
-Run the app regression and RUL-trace tests from the project folder:
+### Persistent fleet snapshots
+
+The Fleet Health page can save an assessment to a local SQLite database. Saving requires an explicit fleet name and form submission. A snapshot contains its UTC save time, fleet name, engine count, summary metrics and priority thresholds, the selected model name, SHA-256 fingerprints of the saved model and configuration (including the active priority thresholds), and one latest-cycle/RUL/priority record per engine. Raw telemetry and sensor readings are not saved.
+
+On Windows, the default database is `%LOCALAPPDATA%\MachineGuard\fleet_history.sqlite3` (normally under the current user's local application data). On other platforms it uses `$XDG_DATA_HOME/MachineGuard/fleet_history.sqlite3`, falling back to `~/.local/share/MachineGuard/fleet_history.sqlite3`. To choose another local path, set `MACHINEGUARD_HISTORY_DB` before starting Streamlit; for example, in PowerShell:
+
+```powershell
+$env:MACHINEGUARD_HISTORY_DB = "$env:LOCALAPPDATA\MachineGuard\fleet_history.sqlite3"
+streamlit run app.py
+```
+
+Snapshot history is shown newest first. Select a saved snapshot to inspect its engine records, or explicitly confirm deletion; deleting a snapshot removes only its summary and saved assessment records, not current telemetry or model files. Two snapshots can be compared for fleet counts, priority summaries, and per-engine predicted-RUL/priority changes. For matching model and configuration fingerprints, a higher later predicted RUL is labelled **Improved** and a lower one **Worsened**; these labels describe model outputs only and do not establish actual mechanical change. If fingerprints differ, common-engine changes are labelled not directly comparable and the UI warns against a like-for-like interpretation. This local history is not encrypted; protect access to the computer and database file accordingly.
+
+Run the app regression, RUL-trace, and temporary-database snapshot tests from the project folder:
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v

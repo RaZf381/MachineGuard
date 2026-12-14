@@ -1,6 +1,8 @@
 """Streamlit regression tests for historical FD001 predicted-RUL traces."""
 
 from pathlib import Path
+import os
+import tempfile
 import unittest
 
 import pandas as pd
@@ -40,6 +42,24 @@ def make_telemetry(cycles, unit_number=701):
 
 
 class RulHistoryAppTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._history_test_directory = tempfile.TemporaryDirectory()
+        cls._original_history_database = os.environ.get(
+            "MACHINEGUARD_HISTORY_DB"
+        )
+        os.environ["MACHINEGUARD_HISTORY_DB"] = str(
+            Path(cls._history_test_directory.name) / "app-test-history.sqlite3"
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        if cls._original_history_database is None:
+            os.environ.pop("MACHINEGUARD_HISTORY_DB", None)
+        else:
+            os.environ["MACHINEGUARD_HISTORY_DB"] = cls._original_history_database
+        cls._history_test_directory.cleanup()
+
     def setUp(self):
         self.app = AppTest.from_file(str(APP_PATH)).run(timeout=30)
         self.assertFalse(

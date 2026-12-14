@@ -1,0 +1,214 @@
+{
+  "dataset": "NASA C-MAPSS FD001",
+  "target": "remaining useful life (RUL) in cycles",
+  "training_target_definition": "max observed time_in_cycles for the engine minus current time_in_cycles",
+  "training_target_cap_cycles": 125,
+  "test_target": "uncapped official RUL_FD001.txt value at the end of each test engine's observed sequence",
+  "input_features": [
+    "op_setting_1",
+    "op_setting_2",
+    "op_setting_3",
+    "sensor_1",
+    "sensor_2",
+    "sensor_3",
+    "sensor_4",
+    "sensor_5",
+    "sensor_6",
+    "sensor_7",
+    "sensor_8",
+    "sensor_9",
+    "sensor_10",
+    "sensor_11",
+    "sensor_12",
+    "sensor_13",
+    "sensor_14",
+    "sensor_15",
+    "sensor_16",
+    "sensor_17",
+    "sensor_18",
+    "sensor_19",
+    "sensor_20",
+    "sensor_21"
+  ],
+  "excluded_input_features": [
+    "unit_number",
+    "time_in_cycles"
+  ],
+  "missing_value_handling": "Median imputation in a scikit-learn pipeline, fitted only on each model's training data.",
+  "split_strategy": "80/20 split of distinct training unit_number values using train_test_split(random_state=42); no engine is shared between groups.",
+  "random_seed": 42,
+  "validation_sampling_method": "For each validation engine, uniformly sample one available observed cycle whose fraction of that engine's final cycle is within the inclusive 50%-90% range, strictly before its final cycle.",
+  "validation_truncation_seed": 2026,
+  "validation_engine_count": 20,
+  "validation_sample_count": 20,
+  "validation_truncation_fraction_range": {
+    "minimum_inclusive": 0.5,
+    "maximum_inclusive": 0.9
+  },
+  "validation_samples": [
+    {
+      "unit_number": 1,
+      "selected_cycle": 161,
+      "engine_final_cycle": 192,
+      "truncation_fraction": 0.8385416666666666,
+      "validation_rul_target_capped": 31
+    },
+    {
+      "unit_number": 5,
+      "selected_cycle": 154,
+      "engine_final_cycle": 269,
+      "truncation_fraction": 0.5724907063197026,
+      "validation_rul_target_capped": 115
+    },
+    {
+      "unit_number": 11,
+      "selected_cycle": 122,
+      "engine_final_cycle": 240,
+      "truncation_fraction": 0.5083333333333333,
+      "validation_rul_target_capped": 118
+    },
+    {
+      "unit_number": 13,
+      "selected_cycle": 123,
+      "engine_final_cycle": 163,
+      "truncation_fraction": 0.754601226993865,
+      "validation_rul_target_capped": 40
+    },
+    {
+      "unit_number": 19,
+      "selected_cycle": 102,
+      "engine_final_cycle": 158,
+      "truncation_fraction": 0.6455696202531646,
+      "validation_rul_target_capped": 56
+    },
+    {
+      "unit_number": 23,
+      "selected_cycle": 115,
+      "engine_final_cycle": 168,
+      "truncation_fraction": 0.6845238095238095,
+      "validation_rul_target_capped": 53
+    },
+    {
+      "unit_number": 31,
+      "selected_cycle": 124,
+      "engine_final_cycle": 234,
+      "truncation_fraction": 0.5299145299145299,
+      "validation_rul_target_capped": 110
+    },
+    {
+      "unit_number": 32,
+      "selected_cycle": 124,
+      "engine_final_cycle": 191,
+      "truncation_fraction": 0.6492146596858639,
+      "validation_rul_target_capped": 67
+    },
+    {
+      "unit_number": 34,
+      "selected_cycle": 148,
+      "engine_final_cycle": 195,
+      "truncation_fraction": 0.7589743589743589,
+      "validation_rul_target_capped": 47
+    },
+    {
+      "unit_number": 40,
+      "selected_cycle": 120,
+      "engine_final_cycle": 188,
+      "truncation_fraction": 0.6382978723404256,
+      "validation_rul_target_capped": 68
+    },
+    {
+      "unit_number": 45,
+      "selected_cycle": 132,
+      "engine_final_cycle": 158,
+      "truncation_fraction": 0.8354430379746836,
+      "validation_rul_target_capped": 26
+    },
+    {
+      "unit_number": 46,
+      "selected_cycle": 209,
+      "engine_final_cycle": 256,
+      "truncation_fraction": 0.81640625,
+      "validation_rul_target_capped": 47
+    },
+    {
+      "unit_number": 54,
+      "selected_cycle": 201,
+      "engine_final_cycle": 257,
+      "truncation_fraction": 0.7821011673151751,
+      "validation_rul_target_capped": 56
+    },
+    {
+      "unit_number": 71,
+      "selected_cycle": 180,
+      "engine_final_cycle": 208,
+      "truncation_fraction": 0.8653846153846154,
+      "validation_rul_target_capped": 28
+    },
+    {
+      "unit_number": 74,
+      "selected_cycle": 131,
+      "engine_final_cycle": 166,
+      "truncation_fraction": 0.7891566265060241,
+      "validation_rul_target_capped": 35
+    },
+    {
+      "unit_number": 77,
+      "selected_cycle": 87,
+      "engine_final_cycle": 154,
+      "truncation_fraction": 0.564935064935065,
+      "validation_rul_target_capped": 67
+    },
+    {
+      "unit_number": 78,
+      "selected_cycle": 194,
+      "engine_final_cycle": 231,
+      "truncation_fraction": 0.8398268398268398,
+      "validation_rul_target_capped": 37
+    },
+    {
+      "unit_number": 81,
+      "selected_cycle": 183,
+      "engine_final_cycle": 240,
+      "truncation_fraction": 0.7625,
+      "validation_rul_target_capped": 57
+    },
+    {
+      "unit_number": 84,
+      "selected_cycle": 144,
+      "engine_final_cycle": 267,
+      "truncation_fraction": 0.5393258426966292,
+      "validation_rul_target_capped": 123
+    },
+    {
+      "unit_number": 91,
+      "selected_cycle": 84,
+      "engine_final_cycle": 135,
+      "truncation_fraction": 0.6222222222222222,
+      "validation_rul_target_capped": 51
+    }
+  ],
+  "selected_model": "RandomForestRegressor_compact_100_depth16_leaf2",
+  "selected_model_parameters": {
+    "bootstrap": true,
+    "categorical_features": null,
+    "ccp_alpha": 0.0,
+    "criterion": "squared_error",
+    "max_depth": 16,
+    "max_features": 1.0,
+    "max_leaf_nodes": null,
+    "max_samples": null,
+    "min_impurity_decrease": 0.0,
+    "min_samples_leaf": 2,
+    "min_samples_split": 2,
+    "min_weight_fraction_leaf": 0.0,
+    "monotonic_cst": null,
+    "n_estimators": 100,
+    "n_jobs": -1,
+    "oob_score": false,
+    "random_state": 42,
+    "verbose": 0,
+    "warm_start": false
+  },
+  "selected_model_validation_mae_cycles": 15.728197978784033,
+  "final_fit": "Selected model refit on all official FD001 training engines."
+}

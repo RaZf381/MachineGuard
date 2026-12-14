@@ -16,3 +16,16 @@
 *.sqlite3-shm
 *.sqlite3-wal
 *.sqlite3-journal
+
+# Local datasets and downloaded training data
+/ai4i2020.csv
+/test_FD001.csv
+/data/
+
+# Environment variables and credentials
+.env
+.env.*
+!.env.example
+
+# Generated Python and model artifacts
+*.pyc

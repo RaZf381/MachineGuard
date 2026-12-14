@@ -1,0 +1,446 @@
+{
+  "dataset": "NASA C-MAPSS FD001",
+  "raw_shapes": {
+    "training_rows": 20631,
+    "training_columns": 26,
+    "official_test_rows": 13096,
+    "official_test_columns": 26,
+    "official_test_rul_labels": 100,
+    "test_engines_evaluated": 100,
+    "test_predictions": 100,
+    "input_features": 24
+  },
+  "engine_counts": {
+    "training_split": 80,
+    "validation_split": 20,
+    "official_test": 100
+  },
+  "engine_split": {
+    "training_engine_ids": [
+      2,
+      3,
+      4,
+      6,
+      7,
+      8,
+      9,
+      10,
+      12,
+      14,
+      15,
+      16,
+      17,
+      18,
+      20,
+      21,
+      22,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      33,
+      35,
+      36,
+      37,
+      38,
+      39,
+      41,
+      42,
+      43,
+      44,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      61,
+      62,
+      63,
+      64,
+      65,
+      66,
+      67,
+      68,
+      69,
+      70,
+      72,
+      73,
+      75,
+      76,
+      79,
+      80,
+      82,
+      83,
+      85,
+      86,
+      87,
+      88,
+      89,
+      90,
+      92,
+      93,
+      94,
+      95,
+      96,
+      97,
+      98,
+      99,
+      100
+    ],
+    "validation_engine_ids": [
+      1,
+      5,
+      11,
+      13,
+      19,
+      23,
+      31,
+      32,
+      34,
+      40,
+      45,
+      46,
+      54,
+      71,
+      74,
+      77,
+      78,
+      81,
+      84,
+      91
+    ],
+    "overlap_count": 0
+  },
+  "row_counts": {
+    "training_split": 16561,
+    "validation_split": 20,
+    "official_training_total": 20631
+  },
+  "missing_feature_values": {
+    "training_split": 0,
+    "validation_split": 0,
+    "test_last_observations": 0
+  },
+  "training_target_cap_cycles": 125,
+  "split_strategy": "80/20 split of distinct training unit_number values using train_test_split(random_state=42); no engine is shared between groups.",
+  "random_seed": 42,
+  "training_validation_engine_overlap_count": 0,
+  "validation_sampling": {
+    "method": "For each validation engine, uniformly sample one available observed cycle whose fraction of that engine's final cycle is within the inclusive 50%-90% range, strictly before its final cycle.",
+    "seed": 2026,
+    "validation_engine_count": 20,
+    "sample_count": 20,
+    "truncation_fraction_range": {
+      "minimum_inclusive": 0.5,
+      "maximum_inclusive": 0.9
+    },
+    "sampled_engines": [
+      {
+        "unit_number": 1,
+        "selected_cycle": 161,
+        "engine_final_cycle": 192,
+        "truncation_fraction": 0.8385416666666666,
+        "validation_rul_target_capped": 31
+      },
+      {
+        "unit_number": 5,
+        "selected_cycle": 154,
+        "engine_final_cycle": 269,
+        "truncation_fraction": 0.5724907063197026,
+        "validation_rul_target_capped": 115
+      },
+      {
+        "unit_number": 11,
+        "selected_cycle": 122,
+        "engine_final_cycle": 240,
+        "truncation_fraction": 0.5083333333333333,
+        "validation_rul_target_capped": 118
+      },
+      {
+        "unit_number": 13,
+        "selected_cycle": 123,
+        "engine_final_cycle": 163,
+        "truncation_fraction": 0.754601226993865,
+        "validation_rul_target_capped": 40
+      },
+      {
+        "unit_number": 19,
+        "selected_cycle": 102,
+        "engine_final_cycle": 158,
+        "truncation_fraction": 0.6455696202531646,
+        "validation_rul_target_capped": 56
+      },
+      {
+        "unit_number": 23,
+        "selected_cycle": 115,
+        "engine_final_cycle": 168,
+        "truncation_fraction": 0.6845238095238095,
+        "validation_rul_target_capped": 53
+      },
+      {
+        "unit_number": 31,
+        "selected_cycle": 124,
+        "engine_final_cycle": 234,
+        "truncation_fraction": 0.5299145299145299,
+        "validation_rul_target_capped": 110
+      },
+      {
+        "unit_number": 32,
+        "selected_cycle": 124,
+        "engine_final_cycle": 191,
+        "truncation_fraction": 0.6492146596858639,
+        "validation_rul_target_capped": 67
+      },
+      {
+        "unit_number": 34,
+        "selected_cycle": 148,
+        "engine_final_cycle": 195,
+        "truncation_fraction": 0.7589743589743589,
+        "validation_rul_target_capped": 47
+      },
+      {
+        "unit_number": 40,
+        "selected_cycle": 120,
+        "engine_final_cycle": 188,
+        "truncation_fraction": 0.6382978723404256,
+        "validation_rul_target_capped": 68
+      },
+      {
+        "unit_number": 45,
+        "selected_cycle": 132,
+        "engine_final_cycle": 158,
+        "truncation_fraction": 0.8354430379746836,
+        "validation_rul_target_capped": 26
+      },
+      {
+        "unit_number": 46,
+        "selected_cycle": 209,
+        "engine_final_cycle": 256,
+        "truncation_fraction": 0.81640625,
+        "validation_rul_target_capped": 47
+      },
+      {
+        "unit_number": 54,
+        "selected_cycle": 201,
+        "engine_final_cycle": 257,
+        "truncation_fraction": 0.7821011673151751,
+        "validation_rul_target_capped": 56
+      },
+      {
+        "unit_number": 71,
+        "selected_cycle": 180,
+        "engine_final_cycle": 208,
+        "truncation_fraction": 0.8653846153846154,
+        "validation_rul_target_capped": 28
+      },
+      {
+        "unit_number": 74,
+        "selected_cycle": 131,
+        "engine_final_cycle": 166,
+        "truncation_fraction": 0.7891566265060241,
+        "validation_rul_target_capped": 35
+      },
+      {
+        "unit_number": 77,
+        "selected_cycle": 87,
+        "engine_final_cycle": 154,
+        "truncation_fraction": 0.564935064935065,
+        "validation_rul_target_capped": 67
+      },
+      {
+        "unit_number": 78,
+        "selected_cycle": 194,
+        "engine_final_cycle": 231,
+        "truncation_fraction": 0.8398268398268398,
+        "validation_rul_target_capped": 37
+      },
+      {
+        "unit_number": 81,
+        "selected_cycle": 183,
+        "engine_final_cycle": 240,
+        "truncation_fraction": 0.7625,
+        "validation_rul_target_capped": 57
+      },
+      {
+        "unit_number": 84,
+        "selected_cycle": 144,
+        "engine_final_cycle": 267,
+        "truncation_fraction": 0.5393258426966292,
+        "validation_rul_target_capped": 123
+      },
+      {
+        "unit_number": 91,
+        "selected_cycle": 84,
+        "engine_final_cycle": 135,
+        "truncation_fraction": 0.6222222222222222,
+        "validation_rul_target_capped": 51
+      }
+    ]
+  },
+  "validation_model_comparison": [
+    {
+      "model_name": "RandomForestRegressor_compact_100_depth16_leaf2",
+      "validation_mae": 15.728197978784033,
+      "model_parameters": {
+        "bootstrap": true,
+        "categorical_features": null,
+        "ccp_alpha": 0.0,
+        "criterion": "squared_error",
+        "max_depth": 16,
+        "max_features": 1.0,
+        "max_leaf_nodes": null,
+        "max_samples": null,
+        "min_impurity_decrease": 0.0,
+        "min_samples_leaf": 2,
+        "min_samples_split": 2,
+        "min_weight_fraction_leaf": 0.0,
+        "monotonic_cst": null,
+        "n_estimators": 100,
+        "n_jobs": -1,
+        "oob_score": false,
+        "random_state": 42,
+        "verbose": 0,
+        "warm_start": false
+      }
+    },
+    {
+      "model_name": "RandomForestRegressor_compact_50_depth10_leaf8",
+      "validation_mae": 16.156036223690315,
+      "model_parameters": {
+        "bootstrap": true,
+        "categorical_features": null,
+        "ccp_alpha": 0.0,
+        "criterion": "squared_error",
+        "max_depth": 10,
+        "max_features": 1.0,
+        "max_leaf_nodes": null,
+        "max_samples": null,
+        "min_impurity_decrease": 0.0,
+        "min_samples_leaf": 8,
+        "min_samples_split": 2,
+        "min_weight_fraction_leaf": 0.0,
+        "monotonic_cst": null,
+        "n_estimators": 50,
+        "n_jobs": -1,
+        "oob_score": false,
+        "random_state": 42,
+        "verbose": 0,
+        "warm_start": false
+      }
+    },
+    {
+      "model_name": "RandomForestRegressor_compact_75_depth12_leaf4",
+      "validation_mae": 16.223152277055156,
+      "model_parameters": {
+        "bootstrap": true,
+        "categorical_features": null,
+        "ccp_alpha": 0.0,
+        "criterion": "squared_error",
+        "max_depth": 12,
+        "max_features": 1.0,
+        "max_leaf_nodes": null,
+        "max_samples": null,
+        "min_impurity_decrease": 0.0,
+        "min_samples_leaf": 4,
+        "min_samples_split": 2,
+        "min_weight_fraction_leaf": 0.0,
+        "monotonic_cst": null,
+        "n_estimators": 75,
+        "n_jobs": -1,
+        "oob_score": false,
+        "random_state": 42,
+        "verbose": 0,
+        "warm_start": false
+      }
+    },
+    {
+      "model_name": "RandomForestRegressor_baseline",
+      "validation_mae": 16.457,
+      "model_parameters": {
+        "bootstrap": true,
+        "categorical_features": null,
+        "ccp_alpha": 0.0,
+        "criterion": "squared_error",
+        "max_depth": null,
+        "max_features": 1.0,
+        "max_leaf_nodes": null,
+        "max_samples": null,
+        "min_impurity_decrease": 0.0,
+        "min_samples_leaf": 1,
+        "min_samples_split": 2,
+        "min_weight_fraction_leaf": 0.0,
+        "monotonic_cst": null,
+        "n_estimators": 300,
+        "n_jobs": -1,
+        "oob_score": false,
+        "random_state": 42,
+        "verbose": 0,
+        "warm_start": false
+      }
+    },
+    {
+      "model_name": "HistGradientBoostingRegressor",
+      "validation_mae": 16.852920445256693,
+      "model_parameters": {
+        "categorical_features": "from_dtype",
+        "early_stopping": false,
+        "interaction_cst": null,
+        "l2_regularization": 0.0,
+        "learning_rate": 0.1,
+        "loss": "squared_error",
+        "max_bins": 255,
+        "max_depth": null,
+        "max_features": 1.0,
+        "max_iter": 200,
+        "max_leaf_nodes": 31,
+        "min_samples_leaf": 20,
+        "monotonic_cst": null,
+        "n_iter_no_change": 10,
+        "quantile": null,
+        "random_state": 42,
+        "scoring": "loss",
+        "tol": 1e-07,
+        "validation_fraction": 0.1,
+        "verbose": 0,
+        "warm_start": false
+      }
+    }
+  ],
+  "selected_model": "RandomForestRegressor_compact_100_depth16_leaf2",
+  "selected_model_validation_mae_cycles": 15.728197978784033,
+  "model_artifact_size_bytes": 63292691,
+  "model_artifact_size_mib": 60.36061382293701,
+  "official_test_metrics": {
+    "mae_cycles": 13.09494460351348,
+    "rmse_cycles": 18.01017420038587,
+    "nasa_score_sum": 904.8447035453831,
+    "nasa_score_mean_per_engine": 9.048447035453831,
+    "nasa_score_definition": "For error d=prediction-actual: expm1(-d/13) when d<0, otherwise expm1(d/10); reported NASA score is the sum over test engines (lower is better).",
+    "nasa_score_direction": "lower is better",
+    "mean_prediction_error_cycles": 2.8213940572834924
+  },
+  "evaluation_notes": [
+    "Model selection used validation MAE only; official test labels were not used for selection.",
+    "The test input is the final observed row for each engine, ordered by unit_number to match the official RUL file.",
+    "Training RUL labels are capped at 125 cycles; official test labels remain uncapped.",
+    "This is a simulated C-MAPSS FD001 benchmark and does not establish performance on real engines."
+  ],
+  "package_versions": {
+    "python": "3.14.10",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "scikit-learn": "1.10.0",
+    "joblib": "1.6.0"
+  }
+}

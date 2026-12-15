@@ -34,9 +34,117 @@
     "unit_number",
     "time_in_cycles"
   ],
-  "missing_value_handling": "Median imputation in a scikit-learn pipeline, fitted only on each model's training data.",
-  "split_strategy": "80/20 split of distinct training unit_number values using train_test_split(random_state=42); no engine is shared between groups.",
+  "missing_value_handling": "Median imputation in each pipeline, fitted on fit engines only.",
+  "split_strategy": "Distinct training engines assigned to 60% fit, 20% model-selection validation, and 20% calibration groups; no engine is shared between roles.",
   "random_seed": 42,
+  "engine_partitions": {
+    "fit": [
+      2,
+      3,
+      4,
+      8,
+      9,
+      10,
+      15,
+      17,
+      18,
+      20,
+      21,
+      22,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      33,
+      35,
+      39,
+      41,
+      42,
+      43,
+      44,
+      47,
+      48,
+      49,
+      51,
+      52,
+      55,
+      57,
+      58,
+      59,
+      60,
+      61,
+      62,
+      63,
+      64,
+      65,
+      66,
+      67,
+      68,
+      69,
+      70,
+      72,
+      73,
+      76,
+      80,
+      82,
+      83,
+      85,
+      88,
+      90,
+      93,
+      95,
+      96,
+      97,
+      98,
+      99
+    ],
+    "validation": [
+      1,
+      5,
+      11,
+      13,
+      19,
+      23,
+      31,
+      32,
+      34,
+      40,
+      45,
+      46,
+      54,
+      71,
+      74,
+      77,
+      78,
+      81,
+      84,
+      91
+    ],
+    "calibration": [
+      6,
+      7,
+      12,
+      14,
+      16,
+      24,
+      36,
+      37,
+      38,
+      50,
+      53,
+      56,
+      75,
+      79,
+      86,
+      87,
+      89,
+      92,
+      94,
+      100
+    ]
+  },
   "validation_sampling_method": "For each validation engine, uniformly sample one available observed cycle whose fraction of that engine's final cycle is within the inclusive 50%-90% range, strictly before its final cycle.",
   "validation_truncation_seed": 2026,
   "validation_engine_count": 20,
@@ -187,6 +295,165 @@
       "validation_rul_target_capped": 51
     }
   ],
+  "calibration_engine_count": 20,
+  "calibration_sample_count": 20,
+  "calibration_truncation_seed": 2028,
+  "calibration_sampling_method": "For each validation engine, uniformly sample one available observed cycle whose fraction of that engine's final cycle is within the inclusive 50%-90% range, strictly before its final cycle.",
+  "calibration_samples": [
+    {
+      "unit_number": 6,
+      "selected_cycle": 136,
+      "engine_final_cycle": 188,
+      "truncation_fraction": 0.723404255319149,
+      "calibration_rul_target_capped": 52
+    },
+    {
+      "unit_number": 7,
+      "selected_cycle": 170,
+      "engine_final_cycle": 259,
+      "truncation_fraction": 0.6563706563706564,
+      "calibration_rul_target_capped": 89
+    },
+    {
+      "unit_number": 12,
+      "selected_cycle": 109,
+      "engine_final_cycle": 170,
+      "truncation_fraction": 0.6411764705882353,
+      "calibration_rul_target_capped": 61
+    },
+    {
+      "unit_number": 14,
+      "selected_cycle": 133,
+      "engine_final_cycle": 180,
+      "truncation_fraction": 0.7388888888888889,
+      "calibration_rul_target_capped": 47
+    },
+    {
+      "unit_number": 16,
+      "selected_cycle": 124,
+      "engine_final_cycle": 209,
+      "truncation_fraction": 0.5933014354066986,
+      "calibration_rul_target_capped": 85
+    },
+    {
+      "unit_number": 24,
+      "selected_cycle": 117,
+      "engine_final_cycle": 147,
+      "truncation_fraction": 0.7959183673469388,
+      "calibration_rul_target_capped": 30
+    },
+    {
+      "unit_number": 36,
+      "selected_cycle": 100,
+      "engine_final_cycle": 158,
+      "truncation_fraction": 0.6329113924050633,
+      "calibration_rul_target_capped": 58
+    },
+    {
+      "unit_number": 37,
+      "selected_cycle": 152,
+      "engine_final_cycle": 170,
+      "truncation_fraction": 0.8941176470588236,
+      "calibration_rul_target_capped": 18
+    },
+    {
+      "unit_number": 38,
+      "selected_cycle": 172,
+      "engine_final_cycle": 194,
+      "truncation_fraction": 0.8865979381443299,
+      "calibration_rul_target_capped": 22
+    },
+    {
+      "unit_number": 50,
+      "selected_cycle": 166,
+      "engine_final_cycle": 198,
+      "truncation_fraction": 0.8383838383838383,
+      "calibration_rul_target_capped": 32
+    },
+    {
+      "unit_number": 53,
+      "selected_cycle": 122,
+      "engine_final_cycle": 195,
+      "truncation_fraction": 0.6256410256410256,
+      "calibration_rul_target_capped": 73
+    },
+    {
+      "unit_number": 56,
+      "selected_cycle": 181,
+      "engine_final_cycle": 275,
+      "truncation_fraction": 0.6581818181818182,
+      "calibration_rul_target_capped": 94
+    },
+    {
+      "unit_number": 75,
+      "selected_cycle": 153,
+      "engine_final_cycle": 229,
+      "truncation_fraction": 0.6681222707423581,
+      "calibration_rul_target_capped": 76
+    },
+    {
+      "unit_number": 79,
+      "selected_cycle": 166,
+      "engine_final_cycle": 199,
+      "truncation_fraction": 0.8341708542713567,
+      "calibration_rul_target_capped": 33
+    },
+    {
+      "unit_number": 86,
+      "selected_cycle": 211,
+      "engine_final_cycle": 278,
+      "truncation_fraction": 0.7589928057553957,
+      "calibration_rul_target_capped": 67
+    },
+    {
+      "unit_number": 87,
+      "selected_cycle": 123,
+      "engine_final_cycle": 178,
+      "truncation_fraction": 0.6910112359550562,
+      "calibration_rul_target_capped": 55
+    },
+    {
+      "unit_number": 89,
+      "selected_cycle": 191,
+      "engine_final_cycle": 217,
+      "truncation_fraction": 0.880184331797235,
+      "calibration_rul_target_capped": 26
+    },
+    {
+      "unit_number": 92,
+      "selected_cycle": 224,
+      "engine_final_cycle": 341,
+      "truncation_fraction": 0.656891495601173,
+      "calibration_rul_target_capped": 117
+    },
+    {
+      "unit_number": 94,
+      "selected_cycle": 152,
+      "engine_final_cycle": 258,
+      "truncation_fraction": 0.5891472868217055,
+      "calibration_rul_target_capped": 106
+    },
+    {
+      "unit_number": 100,
+      "selected_cycle": 105,
+      "engine_final_cycle": 200,
+      "truncation_fraction": 0.525,
+      "calibration_rul_target_capped": 95
+    }
+  ],
+  "prediction_interval": {
+    "method": "split conformal-style absolute residual interval",
+    "nominal_coverage": 0.9,
+    "alpha": 0.1,
+    "radius_cycles": 41.91582486133365,
+    "quantile_rank_one_based": 19,
+    "calibration_sample_count": 20,
+    "calibration_engine_count": 20,
+    "lower_bound_cycles": 0,
+    "upper_bound_cycles": 125,
+    "full_range_fallback": false,
+    "score": "absolute residual on capped target using clipped point prediction"
+  },
   "selected_model": "RandomForestRegressor_compact_100_depth16_leaf2",
   "selected_model_parameters": {
     "bootstrap": true,
@@ -209,6 +476,6 @@
     "verbose": 0,
     "warm_start": false
   },
-  "selected_model_validation_mae_cycles": 15.728197978784033,
-  "final_fit": "Selected model refit on all official FD001 training engines."
+  "selected_model_validation_mae_cycles": 14.568610187595931,
+  "final_fit": "Selected pipeline trained only on fit engines; not refit on validation or calibration engines."
 }

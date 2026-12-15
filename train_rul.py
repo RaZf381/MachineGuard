@@ -11,8 +11,8 @@ import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.impute import SimpleImputer
 from sklearn.metrics import mean_absolute_error, mean_squared_error
-from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
+from rul_uncertainty import bounded_intervals, conformal_radius, interval_metrics, partition_engine_ids
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -20,8 +20,10 @@ DATA_DIR = BASE_DIR / "data" / "raw" / "CMAPSSData"
 MODEL_DIR = BASE_DIR / "models"
 RANDOM_SEED = 42
 VALIDATION_TRUNCATION_SEED = 2026
+CALIBRATION_TRUNCATION_SEED = 2028
 VALIDATION_TRUNCATION_FRACTION_RANGE = (0.5, 0.9)
 RUL_CAP = 125
+INTERVAL_ALPHA = 0.1
 
 COLUMNS = [
     "unit_number",
@@ -31,10 +33,7 @@ COLUMNS = [
     "op_setting_3",
 ] + [f"sensor_{number}" for number in range(1, 22)]
 FEATURE_COLUMNS = COLUMNS[2:]
-SPLIT_STRATEGY = (
-    "80/20 split of distinct training unit_number values using "
-    "train_test_split(random_state=42); no engine is shared between groups."
-)
+SPLIT_STRATEGY = "Distinct training engines assigned to 60% fit, 20% model-selection validation, and 20% calibration groups; no engine is shared between roles."
 VALIDATION_SAMPLING_METHOD = (
     "For each validation engine, uniformly sample one available observed cycle "
     "whose fraction of that engine's final cycle is within the inclusive "
@@ -196,325 +195,175 @@ def package_versions():
 
 
 def main():
-    train_path = DATA_DIR / "train_FD001.txt"
-    test_path = DATA_DIR / "test_FD001.txt"
-    rul_path = DATA_DIR / "RUL_FD001.txt"
-
-    train_data = read_engine_file(train_path)
-    test_data = read_engine_file(test_path)
-    official_test_rul = read_test_rul(rul_path)
+    train_data = read_engine_file(DATA_DIR / "train_FD001.txt")
     raw_train_shape = train_data.shape
-    raw_test_shape = test_data.shape
-
-    train_engine_ids = sorted(train_data["unit_number"].unique().tolist())
-    if len(train_engine_ids) < 2:
-        raise ValueError("At least two training engines are required for a split.")
-
-    train_ids, validation_ids = train_test_split(
-        train_engine_ids,
-        test_size=0.2,
-        random_state=RANDOM_SEED,
+    fit_ids, validation_ids, calibration_ids = partition_engine_ids(
+        sorted(train_data["unit_number"].unique().tolist()), RANDOM_SEED, 2027
     )
-    train_ids = sorted(train_ids)
-    validation_ids = sorted(validation_ids)
-
-    if set(train_ids).intersection(validation_ids):
-        raise RuntimeError("Training/validation engine split contains overlapping IDs.")
-
-    last_train_cycles = train_data.groupby("unit_number")["time_in_cycles"].transform(
-        "max"
-    )
-    train_data["RUL"] = last_train_cycles - train_data["time_in_cycles"]
-    train_data["RUL_capped"] = train_data["RUL"].clip(upper=RUL_CAP)
-    train_rows = train_data[train_data["unit_number"].isin(train_ids)]
-
-    truncation_rng = np.random.default_rng(VALIDATION_TRUNCATION_SEED)
-    validation_sample_indices = []
-    validation_sample_details = []
+    last_cycles = train_data.groupby("unit_number")["time_in_cycles"].transform("max")
+    train_data["RUL_capped"] = (last_cycles - train_data["time_in_cycles"]).clip(upper=RUL_CAP)
     minimum_fraction, maximum_fraction = VALIDATION_TRUNCATION_FRACTION_RANGE
-    for engine_id in validation_ids:
-        engine_rows = train_data[train_data["unit_number"] == engine_id]
-        final_cycle = int(engine_rows["time_in_cycles"].max())
-        cycle_fractions = engine_rows["time_in_cycles"] / final_cycle
-        eligible_rows = engine_rows[
-            (cycle_fractions >= minimum_fraction)
-            & (cycle_fractions <= maximum_fraction)
-            & (engine_rows["time_in_cycles"] < final_cycle)
-        ].sort_values("time_in_cycles")
-        if eligible_rows.empty:
-            raise ValueError(
-                f"Validation engine {engine_id} has no observed cycles in the "
-                f"{minimum_fraction:.0%}-{maximum_fraction:.0%} truncation range."
-            )
 
-        selected_index = int(
-            truncation_rng.choice(eligible_rows.index.to_numpy())
-        )
-        selected_row = train_data.loc[selected_index]
-        selected_cycle = int(selected_row["time_in_cycles"])
-        remaining_cycles = final_cycle - selected_cycle
-        validation_sample_indices.append(selected_index)
-        validation_sample_details.append(
-            {
-                "unit_number": int(engine_id),
-                "selected_cycle": selected_cycle,
-                "engine_final_cycle": final_cycle,
-                "truncation_fraction": selected_cycle / final_cycle,
-                "validation_rul_target_capped": min(remaining_cycles, RUL_CAP),
-            }
-        )
+    def sample_engines(engine_ids, seed, target_field):
+        rng = np.random.default_rng(seed)
+        indices, details = [], []
+        for engine_id in engine_ids:
+            rows = train_data[train_data["unit_number"] == engine_id]
+            final_cycle = int(rows["time_in_cycles"].max())
+            fraction = rows["time_in_cycles"] / final_cycle
+            eligible = rows[(fraction >= minimum_fraction) & (fraction <= maximum_fraction)
+                            & (rows["time_in_cycles"] < final_cycle)].sort_values("time_in_cycles")
+            if eligible.empty:
+                raise ValueError(f"Engine {engine_id} has no eligible pre-terminal sample.")
+            index = int(rng.choice(eligible.index.to_numpy()))
+            row = train_data.loc[index]
+            cycle = int(row["time_in_cycles"])
+            rul = final_cycle - cycle
+            indices.append(index)
+            details.append({"unit_number": int(engine_id), "selected_cycle": cycle,
+                            "engine_final_cycle": final_cycle,
+                            "truncation_fraction": cycle / final_cycle,
+                            target_field: min(rul, RUL_CAP)})
+        return (train_data.loc[indices].sort_values("unit_number").reset_index(drop=True), details)
 
-    validation_rows = (
-        train_data.loc[validation_sample_indices]
-        .sort_values("unit_number")
-        .reset_index(drop=True)
-    )
-    if len(validation_rows) != len(validation_ids):
-        raise RuntimeError(
-            "Validation sampling must produce exactly one row per validation engine."
-        )
-    if set(validation_rows["unit_number"].astype(int)) != set(validation_ids):
-        raise RuntimeError("Validation samples do not match the held-out engine IDs.")
+    validation_rows, validation_samples = sample_engines(
+        validation_ids, VALIDATION_TRUNCATION_SEED, "validation_rul_target_capped")
+    calibration_rows, calibration_samples = sample_engines(
+        calibration_ids, CALIBRATION_TRUNCATION_SEED, "calibration_rul_target_capped")
+    fit_rows = train_data[train_data["unit_number"].isin(fit_ids)]
+    X_fit, y_fit = fit_rows[FEATURE_COLUMNS], fit_rows["RUL_capped"]
+    X_val, y_val = validation_rows[FEATURE_COLUMNS], validation_rows["RUL_capped"]
 
-    test_engine_ids = sorted(test_data["unit_number"].unique().tolist())
-    expected_test_ids = list(range(1, len(test_engine_ids) + 1))
-    if test_engine_ids != expected_test_ids:
-        raise ValueError(
-            "FD001 test unit numbers must be 1..N so official RUL rows can be "
-            "matched by ascending unit_number."
-        )
-    if len(test_engine_ids) != len(official_test_rul):
-        raise ValueError(
-            "The number of official RUL labels does not match the number of "
-            f"test engines ({len(official_test_rul)} labels, "
-            f"{len(test_engine_ids)} engines)."
-        )
-
-    test_last_rows = (
-        test_data.sort_values(["unit_number", "time_in_cycles"])
-        .groupby("unit_number", sort=True, as_index=False)
-        .tail(1)
-        .sort_values("unit_number")
-        .reset_index(drop=True)
-    )
-    if len(test_last_rows) != len(test_engine_ids):
-        raise RuntimeError("Could not produce exactly one final row per test engine.")
-
-    train_missing = int(train_rows[FEATURE_COLUMNS].isna().sum().sum())
-    validation_missing = int(validation_rows[FEATURE_COLUMNS].isna().sum().sum())
-    test_missing = int(test_last_rows[FEATURE_COLUMNS].isna().sum().sum())
-    print("Dataset shapes:")
-    print(f"  Raw training (assigned columns): {raw_train_shape}")
-    print(f"  Raw official test (assigned columns): {raw_test_shape}")
-    print(f"  Official test RUL labels: {official_test_rul.shape}")
-    print(f"  Feature count: {len(FEATURE_COLUMNS)}")
-    print(f"  Last-observation test matrix: {test_last_rows[FEATURE_COLUMNS].shape}")
-    print("\nEngine split:")
-    print(f"  Training engines: {len(train_ids)}")
-    print(f"  Validation engines: {len(validation_ids)}")
-    print(f"  Validation samples: {len(validation_rows)}")
-    print(
-        "  Training/validation engine overlap: "
-        f"{len(set(train_ids).intersection(validation_ids))}"
-    )
-    print(f"  Official test engines: {len(test_engine_ids)}")
-    print(
-        "  Missing feature values (train/validation/test last rows): "
-        f"{train_missing}/{validation_missing}/{test_missing}; "
-        "the pipeline imputes medians learned on its fit data."
-    )
-
-    X_train = train_rows[FEATURE_COLUMNS]
-    y_train = train_rows["RUL_capped"]
-    X_validation = validation_rows[FEATURE_COLUMNS]
-    y_validation = validation_rows["RUL_capped"]
-
-    validation_results = []
+    comparisons = []
     for name, regressor in make_models().items():
-        pipeline = make_regression_pipeline(regressor)
-        pipeline.fit(X_train, y_train)
-        predictions = pipeline.predict(X_validation)
-        mae = float(mean_absolute_error(y_validation, predictions))
-        validation_results.append(
-            {
-                "model_name": name,
-                "validation_mae": mae,
-                "pipeline": pipeline,
-            }
-        )
+        pipeline = make_regression_pipeline(regressor).fit(X_fit, y_fit)
+        predictions = pipeline.predict(X_val)
+        mae = float(mean_absolute_error(y_val, predictions))
+        comparisons.append({"model_name": name, "validation_mae": mae,
+                            "model_parameters": pipeline.named_steps["regressor"].get_params(deep=False),
+                            "pipeline": pipeline})
         print(f"{name}: validation MAE = {mae:.4f} cycles")
+    comparisons.sort(key=lambda item: item["validation_mae"])
+    selected = comparisons[0]
+    final_pipeline = selected["pipeline"]  # Retain fit-only model; no calibration-engine refit.
 
-    validation_results.sort(key=lambda result: result["validation_mae"])
-    selected_result = validation_results[0]
-    selected_name = selected_result["model_name"]
-    selected_mae = selected_result["validation_mae"]
-    print(f"\nSelected model by validation MAE: {selected_name}")
+    cal_prediction = np.clip(final_pipeline.predict(calibration_rows[FEATURE_COLUMNS]), 0, RUL_CAP)
+    cal_target = calibration_rows["RUL_capped"].to_numpy(dtype=float)
+    residuals = np.abs(cal_target - cal_prediction)
+    quantile = conformal_radius(residuals, INTERVAL_ALPHA, RUL_CAP)
+    interval_config = {
+        "method": "split conformal-style absolute residual interval",
+        "nominal_coverage": 1 - INTERVAL_ALPHA,
+        "alpha": INTERVAL_ALPHA,
+        "radius_cycles": quantile["radius"],
+        "quantile_rank_one_based": quantile["rank"],
+        "calibration_sample_count": quantile["sample_count"],
+        "calibration_engine_count": len(calibration_ids),
+        "lower_bound_cycles": 0,
+        "upper_bound_cycles": RUL_CAP,
+        "full_range_fallback": quantile["full_range_fallback"],
+        "score": "absolute residual on capped target using clipped point prediction",
+    }
 
-    # Refit the selected model on all official training engines after selection.
-    final_pipeline = make_regression_pipeline(make_models()[selected_name])
-    final_pipeline.fit(train_data[FEATURE_COLUMNS], train_data["RUL_capped"])
-    test_predictions = final_pipeline.predict(test_last_rows[FEATURE_COLUMNS])
-    actual_test_rul = official_test_rul.to_numpy(dtype=float)
-    if len(test_predictions) != len(actual_test_rul):
-        raise RuntimeError(
-            "Official test evaluation must have one prediction per RUL label."
-        )
-
-    errors = test_predictions - actual_test_rul
-    test_mae = float(mean_absolute_error(actual_test_rul, test_predictions))
-    test_rmse = float(np.sqrt(mean_squared_error(actual_test_rul, test_predictions)))
-    test_nasa_score = nasa_score(actual_test_rul, test_predictions)
-    test_nasa_score_mean = test_nasa_score / len(actual_test_rul)
+    # Official test files are intentionally untouched until fitting, selection, and calibration are frozen.
+    test_data = read_engine_file(DATA_DIR / "test_FD001.txt")
+    actual_rul_series = read_test_rul(DATA_DIR / "RUL_FD001.txt")
+    raw_test_shape = test_data.shape
+    test_ids = sorted(test_data["unit_number"].unique().tolist())
+    if test_ids != list(range(1, len(test_ids) + 1)) or len(test_ids) != len(actual_rul_series):
+        raise ValueError("Test engine IDs must match the official RUL label order and count.")
+    test_rows = (test_data.sort_values(["unit_number", "time_in_cycles"])
+                 .groupby("unit_number", sort=True, as_index=False).tail(1)
+                 .sort_values("unit_number").reset_index(drop=True))
+    actual = actual_rul_series.to_numpy(dtype=float)
+    raw_prediction = final_pipeline.predict(test_rows[FEATURE_COLUMNS])
+    prediction, lower, upper = bounded_intervals(raw_prediction, quantile["radius"], 0, RUL_CAP)
+    errors = prediction - actual
+    test_mae = float(mean_absolute_error(actual, prediction))
+    test_rmse = float(np.sqrt(mean_squared_error(actual, prediction)))
+    score = nasa_score(actual, prediction)
+    interval_test = interval_metrics(actual, lower, upper, RUL_CAP)
 
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     model_path = MODEL_DIR / "rul_pipeline.joblib"
     joblib.dump(final_pipeline, model_path)
-    model_size_bytes = model_path.stat().st_size
-    model_size_mib = model_size_bytes / (1024 * 1024)
-
-    print("\n--- OFFICIAL FD001 TEST RESULTS ---")
-    print(f"Predictions / test engines: {len(test_predictions)} / {len(test_engine_ids)}")
-    print(f"MAE: {test_mae:.4f} cycles")
-    print(f"RMSE: {test_rmse:.4f} cycles")
-    print(f"NASA score (sum; lower is better): {test_nasa_score:.4f}")
-    print(f"NASA score (mean per engine): {test_nasa_score_mean:.4f}")
-    print(f"Saved model size: {model_size_mib:.2f} MiB ({model_size_bytes:,} bytes)")
-    print(
-        "\nEvaluation: validation MAE selected the model using disjoint training "
-        "engines. The selected model was then refit on all official training "
-        "engines. Final metrics compare one prediction from each test engine's "
-        "last observed cycle with its corresponding uncapped RUL_FD001.txt label. "
-        "Training targets are capped at 125 cycles; this is an experimental "
-        "choice, not a physical limit."
-    )
-
-    comparison = [
-        {
-            "model_name": result["model_name"],
-            "validation_mae": result["validation_mae"],
-            "model_parameters": result["pipeline"].named_steps[
-                "regressor"
-            ].get_params(deep=False),
-        }
-        for result in validation_results
-    ]
+    size_bytes = model_path.stat().st_size
+    comparison_report = [{key: value for key, value in item.items() if key != "pipeline"}
+                         for item in comparisons]
+    partitions = {"fit": fit_ids, "validation": validation_ids, "calibration": calibration_ids}
     config = {
-        "dataset": "NASA C-MAPSS FD001",
-        "target": "remaining useful life (RUL) in cycles",
-        "training_target_definition": (
-            "max observed time_in_cycles for the engine minus current "
-            "time_in_cycles"
-        ),
+        "dataset": "NASA C-MAPSS FD001", "target": "remaining useful life (RUL) in cycles",
+        "training_target_definition": "max observed time_in_cycles for the engine minus current time_in_cycles",
         "training_target_cap_cycles": RUL_CAP,
-        "test_target": (
-            "uncapped official RUL_FD001.txt value at the end of each test "
-            "engine's observed sequence"
-        ),
-        "input_features": FEATURE_COLUMNS,
-        "excluded_input_features": ["unit_number", "time_in_cycles"],
-        "missing_value_handling": (
-            "Median imputation in a scikit-learn pipeline, fitted only on each "
-            "model's training data."
-        ),
-        "split_strategy": SPLIT_STRATEGY,
-        "random_seed": RANDOM_SEED,
+        "test_target": "uncapped official RUL_FD001.txt value at the end of each test engine's observed sequence",
+        "input_features": FEATURE_COLUMNS, "excluded_input_features": ["unit_number", "time_in_cycles"],
+        "missing_value_handling": "Median imputation in each pipeline, fitted on fit engines only.",
+        "split_strategy": SPLIT_STRATEGY, "random_seed": RANDOM_SEED,
+        "engine_partitions": partitions,
         "validation_sampling_method": VALIDATION_SAMPLING_METHOD,
         "validation_truncation_seed": VALIDATION_TRUNCATION_SEED,
-        "validation_engine_count": len(validation_ids),
-        "validation_sample_count": len(validation_rows),
-        "validation_truncation_fraction_range": {
-            "minimum_inclusive": minimum_fraction,
-            "maximum_inclusive": maximum_fraction,
-        },
-        "validation_samples": validation_sample_details,
-        "selected_model": selected_name,
-        "selected_model_parameters": final_pipeline.named_steps[
-            "regressor"
-        ].get_params(deep=False),
-        "selected_model_validation_mae_cycles": selected_mae,
-        "final_fit": "Selected model refit on all official FD001 training engines.",
+        "validation_engine_count": len(validation_ids), "validation_sample_count": len(validation_rows),
+        "validation_truncation_fraction_range": {"minimum_inclusive": minimum_fraction, "maximum_inclusive": maximum_fraction},
+        "validation_samples": validation_samples,
+        "calibration_engine_count": len(calibration_ids), "calibration_sample_count": len(calibration_rows),
+        "calibration_truncation_seed": CALIBRATION_TRUNCATION_SEED,
+        "calibration_sampling_method": VALIDATION_SAMPLING_METHOD,
+        "calibration_samples": calibration_samples,
+        "prediction_interval": interval_config,
+        "selected_model": selected["model_name"],
+        "selected_model_parameters": selected["model_parameters"],
+        "selected_model_validation_mae_cycles": selected["validation_mae"],
+        "final_fit": "Selected pipeline trained only on fit engines; not refit on validation or calibration engines.",
     }
     evaluation = {
         "dataset": "NASA C-MAPSS FD001",
-        "raw_shapes": {
-            "training_rows": int(raw_train_shape[0]),
-            "training_columns": int(raw_train_shape[1]),
-            "official_test_rows": int(raw_test_shape[0]),
-            "official_test_columns": int(raw_test_shape[1]),
-            "official_test_rul_labels": int(len(official_test_rul)),
-            "test_engines_evaluated": int(len(test_engine_ids)),
-            "test_predictions": int(len(test_predictions)),
-            "input_features": len(FEATURE_COLUMNS),
-        },
-        "engine_counts": {
-            "training_split": len(train_ids),
-            "validation_split": len(validation_ids),
-            "official_test": len(test_engine_ids),
-        },
-        "engine_split": {
-            "training_engine_ids": train_ids,
-            "validation_engine_ids": validation_ids,
-            "overlap_count": len(set(train_ids).intersection(validation_ids)),
-        },
-        "row_counts": {
-            "training_split": int(len(train_rows)),
-            "validation_split": int(len(validation_rows)),
-            "official_training_total": int(len(train_data)),
-        },
-        "missing_feature_values": {
-            "training_split": train_missing,
-            "validation_split": validation_missing,
-            "test_last_observations": test_missing,
-        },
-        "training_target_cap_cycles": RUL_CAP,
-        "split_strategy": SPLIT_STRATEGY,
+        "raw_shapes": {"training_rows": int(raw_train_shape[0]), "training_columns": int(raw_train_shape[1]),
+                       "official_test_rows": int(raw_test_shape[0]), "official_test_columns": int(raw_test_shape[1]),
+                       "official_test_rul_labels": len(actual), "test_engines_evaluated": len(test_ids),
+                       "test_predictions": len(prediction), "input_features": len(FEATURE_COLUMNS)},
+        "engine_counts": {"model_fit": len(fit_ids), "validation_split": len(validation_ids),
+                          "calibration_split": len(calibration_ids), "official_test": len(test_ids)},
+        "engine_split": {"fit_engine_ids": fit_ids, "validation_engine_ids": validation_ids,
+                         "calibration_engine_ids": calibration_ids, "overlap_count": 0},
+        "row_counts": {"training_split": len(fit_rows), "validation_split": len(validation_rows),
+                       "calibration_split": len(calibration_rows), "official_training_total": len(train_data)},
+        "training_target_cap_cycles": RUL_CAP, "split_strategy": SPLIT_STRATEGY,
         "random_seed": RANDOM_SEED,
-        "training_validation_engine_overlap_count": len(
-            set(train_ids).intersection(validation_ids)
-        ),
-        "validation_sampling": {
-            "method": VALIDATION_SAMPLING_METHOD,
-            "seed": VALIDATION_TRUNCATION_SEED,
-            "validation_engine_count": len(validation_ids),
-            "sample_count": len(validation_rows),
-            "truncation_fraction_range": {
-                "minimum_inclusive": minimum_fraction,
-                "maximum_inclusive": maximum_fraction,
-            },
-            "sampled_engines": validation_sample_details,
-        },
-        "validation_model_comparison": comparison,
-        "selected_model": selected_name,
-        "selected_model_validation_mae_cycles": selected_mae,
-        "model_artifact_size_bytes": model_size_bytes,
-        "model_artifact_size_mib": model_size_mib,
-        "official_test_metrics": {
-            "mae_cycles": test_mae,
-            "rmse_cycles": test_rmse,
-            "nasa_score_sum": test_nasa_score,
-            "nasa_score_mean_per_engine": test_nasa_score_mean,
-            "nasa_score_definition": NASA_SCORE_DEFINITION,
-            "nasa_score_direction": "lower is better",
-            "mean_prediction_error_cycles": float(np.mean(errors)),
-        },
+        "validation_sampling": {"method": VALIDATION_SAMPLING_METHOD, "seed": VALIDATION_TRUNCATION_SEED,
+                                "validation_engine_count": len(validation_ids), "sample_count": len(validation_rows),
+                                "truncation_fraction_range": config["validation_truncation_fraction_range"],
+                                "sampled_engines": validation_samples},
+        "validation_model_comparison": comparison_report,
+        "selected_model": selected["model_name"],
+        "selected_model_validation_mae_cycles": selected["validation_mae"],
+        "calibration": {"method": interval_config["method"], "engine_ids": calibration_ids,
+                        "sampled_engines": calibration_samples, "absolute_residuals_cycles": residuals.tolist(),
+                        "quantile": interval_config, "not_used_for_fit_or_model_selection": True},
+        "model_artifact_size_bytes": size_bytes, "model_artifact_size_mib": size_bytes / (1024 * 1024),
+        "official_test_metrics": {"mae_cycles": test_mae, "rmse_cycles": test_rmse,
+                                  "nasa_score_sum": score, "nasa_score_mean_per_engine": score / len(actual),
+                                  "nasa_score_definition": NASA_SCORE_DEFINITION, "nasa_score_direction": "lower is better",
+                                  "mean_prediction_error_cycles": float(np.mean(errors))},
+        "official_test_interval_metrics": {**interval_test, "nominal_coverage": 1 - INTERVAL_ALPHA,
+            "capped_target_definition": "actual test RUL clipped at 125; check whether it lies inside bounded interval",
+            "uncapped_target_definition": "official RUL without clipping; values above 125 cannot be covered",
+            "interpretation": "Empirical proportions on one held-out simulated test set, not a guarantee of future or real-engine coverage."},
         "evaluation_notes": [
-            "Model selection used validation MAE only; official test labels were not used for selection.",
-            "The test input is the final observed row for each engine, ordered by unit_number to match the official RUL file.",
-            "Training RUL labels are capped at 125 cycles; official test labels remain uncapped.",
-            "This is a simulated C-MAPSS FD001 benchmark and does not establish performance on real engines.",
-        ],
+            "Validation engines were used for model selection only; the separate calibration engines were used only for interval calibration.",
+            "Official test trajectories and labels are read only after model selection and calibration are frozen; they are used only for final evaluation.",
+            "Training targets are capped at 125 cycles. Point estimates and interval endpoints are clipped to [0, 125].",
+            "The calibration sample contains 20 engines, so the nominal 90% conformal-style interval is coarse and its exchangeability assumptions may not hold for test or real-world data.",
+            "This is a simulated C-MAPSS FD001 benchmark and does not establish performance on real engines."],
         "package_versions": package_versions(),
     }
-
-    (MODEL_DIR / "rul_config.json").write_text(
-        json.dumps(config, indent=2, allow_nan=False),
-        encoding="utf-8",
-    )
-    (MODEL_DIR / "rul_evaluation.json").write_text(
-        json.dumps(evaluation, indent=2, allow_nan=False),
-        encoding="utf-8",
-    )
-    print(f"\nSaved RUL pipeline, config, and evaluation under: {MODEL_DIR}")
+    (MODEL_DIR / "rul_config.json").write_text(json.dumps(config, indent=2, allow_nan=False), encoding="utf-8")
+    (MODEL_DIR / "rul_evaluation.json").write_text(json.dumps(evaluation, indent=2, allow_nan=False), encoding="utf-8")
+    print(f"Selected model: {selected['model_name']} (validation MAE {selected['validation_mae']:.4f})")
+    print(f"Engine partitions (fit/validation/calibration): {len(fit_ids)}/{len(validation_ids)}/{len(calibration_ids)}")
+    print(f"Conformal-style interval: radius {quantile['radius']:.2f}, nominal coverage {1 - INTERVAL_ALPHA:.0%}, n={len(residuals)}")
+    print(f"Test interval metrics: capped coverage {interval_test['empirical_coverage_capped_target']:.3f}, uncapped coverage {interval_test['empirical_coverage_uncapped_target']:.3f}, mean width {interval_test['average_interval_width_cycles']:.2f} cycles")
+    print(f"Official test MAE {test_mae:.4f}, RMSE {test_rmse:.4f}, NASA score {score:.4f}")
+    print(f"Saved model, config, and evaluation under: {MODEL_DIR}")
 
 
 if __name__ == "__main__":

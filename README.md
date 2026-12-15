@@ -55,16 +55,22 @@ The model score is **not calibrated** as a real-world failure probability. Featu
 
 ## Experimental C-MAPSS FD001 RUL module
 
-Run `python train_rul.py` to train and evaluate two regression pipelines on the local NASA C-MAPSS FD001 files in `data/raw/CMAPSSData/`. The script:
+Run `python train_rul.py` to train, calibrate and evaluate regression pipelines on the local NASA C-MAPSS FD001 files in `data/raw/CMAPSSData/`. The script:
 
 1. Reads the whitespace-separated, headerless training and test files and assigns the 26 documented column names.
 2. Defines each training row's RUL as that engine's maximum observed cycle minus the row's cycle, then caps training targets at 125 cycles. The cap is an experimental modeling choice.
-3. Splits training engines by `unit_number` into disjoint 80/20 training and validation groups using seed 42. Every row from the 80 training engines is used to fit candidate models.
-4. Creates one validation sample per held-out engine by reproducibly choosing an available observed cycle in the inclusive 50%-90% lifespan range, strictly before the engine's final cycle (NumPy generator seed 2026). Its target is remaining cycles to the final observed cycle, capped at 125. This matches the one-row-per-engine structure of official test evaluation more closely than scoring every validation row.
-5. Compares the existing 300-tree Random Forest, three compact Random Forest configurations (100/16/2, 75/12/4, and 50/10/8 for tree count/depth/minimum leaf size), and `HistGradientBoostingRegressor` by MAE on those 20 validation samples. The final model is selected solely by validation MAE. Median imputation, when needed, is fitted within each training pipeline.
-6. Refits the validation-selected model on all official training engines, then evaluates exactly one prediction per test engine using that engine's last observed row and the matching uncapped value from `RUL_FD001.txt`.
+3. Assigns whole training engines to fit, model-selection validation and interval calibration groups (60/20/20 engines for the 100-engine FD001 training set). No time-series rows from an engine are split across groups.
+4. Samples one validation observation per validation engine, reproducibly choosing a cycle in the inclusive 50%-90% lifespan range and strictly before engine end (seed 2026). Targets are capped at 125 cycles.
+5. Compares the 300-tree Random Forest, three compact Random Forest configurations (100/16/2, 75/12/4, 50/10/8 for tree count/depth/minimum leaf size), and `HistGradientBoostingRegressor` by validation MAE. Median imputation is fitted inside each pipeline on fit-engine rows only.
+6. Keeps the selected model fitted only on the fit group. A separate sample, one pre-terminal observation from each calibration engine in the same 50%-90% truncation range (seed 2028), produces absolute residuals against capped RUL. These residuals are not used to fit or choose the model. The old validation engines are not reused for calibration.
+7. Uses the finite-sample split-conformal rank `ceil((n+1) * 0.90)` of sorted absolute residuals as a symmetric radius. For the current 20 calibration engines this is rank 19. The point and endpoints are clipped to the valid target range `[0, 125]` cycles. If a sample is too small for the requested rank, calibration falls back to the full supported interval.
+8. Only after fitting, model selection and interval calibration are frozen does the script read official test trajectories and RUL labels. It evaluates one prediction and interval per test engine using the last observed row and corresponding official RUL label. Test values do not affect model or interval fitting.
 
-The official test report includes MAE, RMSE, and the asymmetric NASA score (sum across engines; lower is better). Underestimates use an exponential scale of 13 cycles and overestimates a scale of 10 cycles. Test labels are reserved for this final evaluation and are not used to select the model.
+The official test report includes MAE, RMSE, and the asymmetric NASA score (sum across engines; lower is better). Underestimates use an exponential scale of 13 cycles and overestimates a scale of 10 cycles. It also reports empirical interval coverage for capped targets and uncapped official targets, and average interval width `mean(upper - lower)` in cycles. Capped coverage checks whether `min(actual RUL, 125)` lies inside the interval; uncapped coverage checks the raw official value (an actual value above 125 cannot be covered by design). These are descriptive proportions on the single held-out simulated test set, not a future-performance guarantee.
+
+The nominal 90% split-conformal-style level relies on calibration and evaluation examples being exchangeable. The calibration set contains only 20 engines, making its tail quantile coarse; additionally, the calibration sample is a randomly selected mid-to-late truncated observation, whereas official test evaluation uses each test engine's final observed row with an unknown future RUL label. That distribution mismatch and the synthetic simulator weaken the formal coverage interpretation. The displayed interval is an aggregate uncertainty aid, not a calibrated confidence statement for an individual engine. Tree-to-tree variation in the Random Forest is not used as an interval.
+
+The model is deliberately not refit on validation or calibration engines after interval calibration: adding engines would change the prediction residual distribution and invalidate this simple calibration. Consequently, it is fitted on 60 rather than all 100 training engines; this is a point-performance/data-efficiency trade-off made to keep calibration separate.
 The evaluation JSON also records the saved pipeline's size in bytes and MiB.
 
 Generated files:
@@ -73,7 +79,7 @@ Generated files:
 - `models/rul_config.json`
 - `models/rul_evaluation.json`
 
-This is a simulated-dataset experiment, not evidence of performance on real engines. The 125-cycle cap applies to training labels only; official test RUL values are evaluated as supplied.
+This is a simulated-dataset experiment, not evidence of performance on real engines. The 125-cycle cap applies to the model target and app predictions/interval endpoints. Official uncapped test labels are also reported for point metrics and uncapped coverage so the cap's effect remains visible.
 
 ### Using the RUL Estimation page
 
@@ -87,7 +93,7 @@ unit_number,time_in_cycles,op_setting_1,op_setting_2,op_setting_3,sensor_1,...,s
 
 Engine IDs and cycle numbers must be positive whole numbers. All required measurements must be numeric and finite, and each `(unit_number, time_in_cycles)` pair must be unique. After validation, select an engine; the app predicts from its latest available row and displays the readings and sensor trends across its available cycles. Extra CSV columns are ignored and are not passed to the model.
 
-The estimate is a result from the NASA C-MAPSS FD001 simulation, not a real-world engine guarantee. It does not predict a failure date, and it should not be used as a maintenance or safety decision without validation on suitable real-world data.
+The estimate and nominal 90% conformal-style interval are results from NASA C-MAPSS FD001 simulation, not a real-world engine guarantee. The interval is calibrated from 20 engine-disjoint training examples and may not cover at that rate when operating conditions or the evaluation sampling point differ. It describes marginal empirical error behavior under assumptions; it is not an individual-engine confidence level. The model cannot estimate RUL above the explicit 125-cycle cap, does not predict an exact failure date, and should not be used for maintenance or safety decisions without validation on suitable real-world data.
 
 ### Using the Fleet Health page
 
@@ -99,7 +105,7 @@ The default priority heuristics are **Critical** at or below 20 cycles, **High**
 
 Fleet and individual engine estimates use the latest *available* observation in that engine's input. For uploaded data this may not be the engine's true final cycle. The app does not load official `RUL_FD001.txt` labels for either built-in or uploaded fleet estimates. Predictions and trends should be interpreted only within the NASA C-MAPSS FD001 simulation context; they do not establish performance on real engines.
 
-The historical predicted-RUL trace passes each available row through the saved pipeline as an independent prediction; the estimator is not a temporal sequence model. Rows are sorted by observed cycle, and only operating-setting/sensor columns are used as model inputs. Missing or invalid cycles and duplicate engine-cycle records are rejected by telemetry validation. The 125-cycle training target cap is shown beside the trace, so it must not be interpreted as unrestricted remaining life. A selected engine without telemetry history is handled without indexing an empty table; in normal operation this state is prevented by selecting engines from validated telemetry.
+The historical predicted-RUL trace passes each available row through the saved pipeline as an independent prediction, and shows the bounded point estimate with calibrated interval endpoints; the estimator is not a temporal sequence model. Rows are sorted by observed cycle, and only operating-setting/sensor columns are used as model inputs. Missing or invalid cycles and duplicate engine-cycle records are rejected by telemetry validation. The 125-cycle cap is shown beside the trace; predictions and interval endpoints remain within 0-125 cycles.
 
 ### Persistent fleet snapshots
 

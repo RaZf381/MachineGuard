@@ -11,6 +11,7 @@ import joblib
 import numpy as np
 import pandas as pd
 import streamlit as st
+from rul_uncertainty import bounded_intervals
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -201,6 +202,7 @@ def validate_rul_artifacts(model, config):
         "excluded_input_features",
         "training_target_cap_cycles",
         "selected_model",
+        "prediction_interval",
     }
     missing_fields = required_fields - set(config)
     if missing_fields:
@@ -213,6 +215,15 @@ def validate_rul_artifacts(model, config):
         raise ValueError("RUL model features do not match the telemetry schema.")
     if config["excluded_input_features"] != ["unit_number", "time_in_cycles"]:
         raise ValueError("RUL configuration has an unexpected excluded-feature schema.")
+    interval = config["prediction_interval"]
+    interval_fields = {"method", "nominal_coverage", "radius_cycles", "lower_bound_cycles", "upper_bound_cycles"}
+    if not isinstance(interval, dict) or interval_fields - set(interval):
+        raise ValueError("RUL configuration has incomplete prediction-interval settings.")
+    cap = float(config["training_target_cap_cycles"])
+    if cap <= 0 or float(interval["lower_bound_cycles"]) != 0 or float(interval["upper_bound_cycles"]) != cap:
+        raise ValueError("Prediction interval bounds must match the configured RUL cap.")
+    if not math.isfinite(float(interval["radius_cycles"])) or float(interval["radius_cycles"]) < 0:
+        raise ValueError("Configured prediction-interval radius is invalid.")
     if not callable(getattr(model, "predict", None)):
         raise ValueError("The saved RUL pipeline does not support predictions.")
 
@@ -340,7 +351,13 @@ def render_rul_estimation():
     )
     latest_row = engine_rows.iloc[[-1]]
     latest_cycle = int(latest_row.iloc[0]["time_in_cycles"])
-    predicted_rul = float(model.predict(latest_row[RUL_FEATURE_COLUMNS])[0])
+    predicted_values, lower_values, upper_values = bounded_intervals(
+        model.predict(latest_row[RUL_FEATURE_COLUMNS]),
+        config["prediction_interval"]["radius_cycles"],
+        0,
+        config["training_target_cap_cycles"],
+    )
+    predicted_rul, lower_rul, upper_rul = map(float, (predicted_values[0], lower_values[0], upper_values[0]))
 
     st.subheader("Estimate")
     engine_metric, cycle_metric, rul_metric = st.columns(3)
@@ -350,6 +367,16 @@ def render_rul_estimation():
     st.caption(
         f"Model: {config['selected_model']}. Training RUL labels were capped "
         f"at {config['training_target_cap_cycles']} cycles."
+    )
+    interval = config["prediction_interval"]
+    st.metric("Conformal-style interval", f"[{lower_rul:.1f}, {upper_rul:.1f}] cycles")
+    st.info(
+        f"Nominal {interval['nominal_coverage']:.0%} split conformal-style interval, "
+        f"calibrated with {interval['calibration_engine_count']} separate training engines. "
+        f"Calibration radius: ±{interval['radius_cycles']:.1f} cycles "
+        f"(finite-sample rank {interval['quantile_rank_one_based']}). "
+        "Coverage is an aggregate calibration target under exchangeability assumptions, "
+        "not an individual-engine confidence guarantee; only 20 calibration engines are available."
     )
 
     readings = latest_row.iloc[0][RUL_OPERATING_COLUMNS + RUL_SENSOR_COLUMNS]
@@ -371,7 +398,7 @@ def render_rul_estimation():
     )
 
 
-def assess_fleet(model, telemetry, critical_threshold, high_threshold):
+def assess_fleet(model, telemetry, critical_threshold, high_threshold, prediction_interval=None):
     """Return one threshold-prioritized prediction for each engine."""
     if critical_threshold < 1 or high_threshold <= critical_threshold:
         return None, "High-priority threshold must be greater than the positive critical threshold."
@@ -388,10 +415,10 @@ def assess_fleet(model, telemetry, critical_threshold, high_threshold):
     if latest_rows.empty:
         return None, "No engines were found in the telemetry data."
 
-    predictions = np.asarray(
-        model.predict(latest_rows[RUL_FEATURE_COLUMNS]),
-        dtype=float,
-    )
+    raw_predictions = np.asarray(model.predict(latest_rows[RUL_FEATURE_COLUMNS]), dtype=float)
+    cap = float(prediction_interval["upper_bound_cycles"]) if prediction_interval else 125.0
+    radius = float(prediction_interval["radius_cycles"]) if prediction_interval else 0.0
+    predictions, lower, upper = bounded_intervals(raw_predictions, radius, 0, cap)
     if len(predictions) != len(latest_rows) or not np.isfinite(predictions).all():
         raise ValueError("The RUL model returned invalid fleet predictions.")
 
@@ -400,6 +427,8 @@ def assess_fleet(model, telemetry, critical_threshold, high_threshold):
             "Engine ID": latest_rows["unit_number"].astype(int).to_numpy(),
             "Latest observed cycle": latest_rows["time_in_cycles"].astype(int).to_numpy(),
             "Predicted remaining useful life (cycles)": predictions,
+            "RUL interval lower (cycles)": lower,
+            "RUL interval upper (cycles)": upper,
         }
     )
     assessment["Maintenance priority"] = np.select(
@@ -419,7 +448,7 @@ def assess_fleet(model, telemetry, critical_threshold, high_threshold):
     return assessment, None
 
 
-def predict_engine_rul_history(model, engine_rows):
+def predict_engine_rul_history(model, engine_rows, prediction_interval=None):
     """Predict capped-training RUL independently for each validated engine row."""
     telemetry, error = validate_rul_telemetry(engine_rows)
     if error:
@@ -430,10 +459,10 @@ def predict_engine_rul_history(model, engine_rows):
         return None, "Historical RUL trace requires rows from exactly one engine."
 
     ordered_rows = telemetry.sort_values("time_in_cycles").reset_index(drop=True)
-    predictions = np.asarray(
-        model.predict(ordered_rows[RUL_FEATURE_COLUMNS]),
-        dtype=float,
-    )
+    raw_predictions = np.asarray(model.predict(ordered_rows[RUL_FEATURE_COLUMNS]), dtype=float)
+    cap = float(prediction_interval["upper_bound_cycles"]) if prediction_interval else 125.0
+    radius = float(prediction_interval["radius_cycles"]) if prediction_interval else 0.0
+    predictions, lower, upper = bounded_intervals(raw_predictions, radius, 0, cap)
     if len(predictions) != len(ordered_rows) or not np.isfinite(predictions).all():
         raise ValueError("The RUL model returned invalid historical predictions.")
 
@@ -441,6 +470,8 @@ def predict_engine_rul_history(model, engine_rows):
         {
             "Observed cycle": ordered_rows["time_in_cycles"].astype(int),
             "Predicted remaining useful life (cycles)": predictions,
+            "Interval lower (cycles)": lower,
+            "Interval upper (cycles)": upper,
         }
     )
     return history, None
@@ -547,6 +578,7 @@ def render_fleet_health():
             telemetry,
             critical_threshold,
             high_threshold,
+            config["prediction_interval"],
         )
     except (ValueError, TypeError) as error:
         st.error(f"Could not generate fleet estimates: {error}")
@@ -670,6 +702,16 @@ def render_fleet_health():
     )
     cycle_col.metric("Latest observed cycle", latest_cycle)
     priority_col.metric("Configured priority", engine_assessment["Maintenance priority"])
+    st.metric(
+        "Conformal-style RUL interval",
+        f"[{engine_assessment['RUL interval lower (cycles)']:.1f}, "
+        f"{engine_assessment['RUL interval upper (cycles)']:.1f}] cycles",
+    )
+    st.caption(
+        "The interval is calibrated on 20 separate simulated training engines; "
+        "it is an aggregate estimate with substantial uncertainty, not an "
+        "individual-engine confidence guarantee."
+    )
 
     readings = latest_row[RUL_OPERATING_COLUMNS + RUL_SENSOR_COLUMNS]
     readings_table = pd.DataFrame(
@@ -692,7 +734,9 @@ def render_fleet_health():
         "later point's prediction."
     )
     try:
-        rul_history, error = predict_engine_rul_history(model, engine_rows)
+        rul_history, error = predict_engine_rul_history(
+            model, engine_rows, config["prediction_interval"]
+        )
     except (ValueError, TypeError) as error:
         st.error(f"Could not calculate the historical RUL trace: {error}")
         return
@@ -702,7 +746,7 @@ def render_fleet_health():
         st.line_chart(
             rul_history,
             x="Observed cycle",
-            y="Predicted remaining useful life (cycles)",
+            y=["Interval lower (cycles)", "Predicted remaining useful life (cycles)", "Interval upper (cycles)"],
             x_label="Observed cycle",
             y_label="Predicted remaining useful life (cycles)",
             width="stretch",

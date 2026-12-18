@@ -20,7 +20,13 @@
 # Local datasets and downloaded training data
 /ai4i2020.csv
 /test_FD001.csv
-/data/
+/data/*
+!/data/raw/
+/data/raw/*
+!/data/raw/CMAPSSData/
+/data/raw/CMAPSSData/*
+# Keep only the small FD001 test telemetry the app needs for its built-in demo
+!/data/raw/CMAPSSData/test_FD001.txt
 
 # Environment variables and credentials
 .env

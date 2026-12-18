@@ -66,7 +66,7 @@ class RulHistoryAppTests(unittest.TestCase):
             self.app.exception,
             [exception.message for exception in self.app.exception],
         )
-        self.app.sidebar.radio[0].set_value("Fleet Health")
+        self.app.session_state["active_page"] = "Fleet Health"
         self.app.run(timeout=30)
         self.assertFalse(
             self.app.exception,
@@ -174,7 +174,7 @@ class RulHistoryAppTests(unittest.TestCase):
         )
 
     def test_builtin_fleet_and_existing_classifier_pages_still_render(self):
-        self.app.sidebar.radio[0].set_value("Fleet Health")
+        self.app.session_state["active_page"] = "Fleet Health"
         self.rerun()
         next(
             radio
@@ -185,7 +185,7 @@ class RulHistoryAppTests(unittest.TestCase):
         self.assertEqual(self.app.metric[0].value, "100")
         self.assertEqual(len(self.app.download_button), 2)
 
-        self.app.sidebar.radio[0].set_value("Individual Assessment")
+        self.app.session_state["active_page"] = "Individual Assessment"
         self.rerun()
         self.app.button[0].click()
         self.rerun()
@@ -193,13 +193,13 @@ class RulHistoryAppTests(unittest.TestCase):
             any(item.value == "Assessment Result" for item in self.app.subheader)
         )
 
-        self.app.sidebar.radio[0].set_value("About the Model")
+        self.app.session_state["active_page"] = "About the Model"
         self.rerun()
         self.assertTrue(
             any(item.label == "Average Precision" for item in self.app.metric)
         )
 
-        self.app.sidebar.radio[0].set_value("Batch CSV Analysis")
+        self.app.session_state["active_page"] = "Batch CSV Analysis"
         self.rerun()
         classifier_data = pd.DataFrame(
             [
@@ -223,7 +223,7 @@ class RulHistoryAppTests(unittest.TestCase):
         self.rerun()
         self.assertTrue(any(item.label == "Records" for item in self.app.metric))
 
-        self.app.sidebar.radio[0].set_value("RUL Estimation")
+        self.app.session_state["active_page"] = "RUL Estimation"
         self.rerun()
         self.assertTrue(
             any(

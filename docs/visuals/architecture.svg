@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 232" role="img" aria-labelledby="t d">
+<title id="t">MachineGuard data flow</title><desc id="d">Operating data is validated, scored by the appropriate model, and reviewed in Streamlit.</desc>
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#10282b"/><stop offset="1" stop-color="#153b36"/></linearGradient><marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4 0 8Z" fill="#5bd5aa"/></marker></defs>
+<rect width="1120" height="232" rx="18" fill="url(#bg)"/>
+<g font-family="Arial,sans-serif">
+<text x="30" y="35" fill="#76e3bc" font-size="13" font-weight="bold" letter-spacing="2">SYSTEM FLOW</text>
+<g fill="#19443b" stroke="#397968" stroke-width="1.5">
+<rect x="30" y="58" width="235" height="138" rx="12"/><rect x="305" y="58" width="235" height="138" rx="12"/><rect x="580" y="58" width="235" height="138" rx="12"/><rect x="855" y="58" width="235" height="138" rx="12"/>
+</g>
+<g stroke="#5bd5aa" stroke-width="2" marker-end="url(#arrow)"><path d="M268 126H298"/><path d="M543 126H573"/><path d="M818 126H848"/></g>
+<g font-size="13" fill="#7ce4be" font-weight="bold"><text x="48" y="83">01 / INPUT</text><text x="323" y="83">02 / PREPARE</text><text x="598" y="83">03 / INFER</text><text x="873" y="83">04 / REVIEW</text></g>
+<g font-size="20" fill="#f1faf6" font-weight="bold"><text x="48" y="116">Measurements</text><text x="323" y="116">Validation</text><text x="598" y="116">Saved pipelines</text><text x="873" y="116">Streamlit</text></g>
+<g font-size="14" fill="#c2ded6"><text x="48" y="144">AI4I rows or</text><text x="48" y="165">C-MAPSS telemetry</text><text x="323" y="144">Schema and numeric</text><text x="323" y="165">input checks</text><text x="598" y="144">Class score or</text><text x="598" y="165">bounded RUL estimate</text><text x="873" y="144">Assessments, trends</text><text x="873" y="165">and fleet reports</text></g>
+</g></svg>
